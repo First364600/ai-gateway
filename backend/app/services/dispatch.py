@@ -26,6 +26,16 @@ from app.models import CallLog, ChatTurn
 
 logger = logging.getLogger("ai_gateway.dispatch")
 
+# Keeps strong references to fire-and-forget tasks so the GC cannot collect them
+# before they finish.  Tasks remove themselves on completion via done_callback.
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _fire(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
 
 def _adapter_for(provider: ProviderCfg):
     """In MOCK_MODE every call is served by the mock adapter regardless of the
@@ -75,7 +85,7 @@ def _log(
     user_id: str | None,
 ) -> None:
     """Schedule DB write as background task — response returns immediately."""
-    asyncio.create_task(_persist_log(
+    _fire(_persist_log(
         slug=route.slug,
         interaction=route.interaction,
         level=route.level or None,
@@ -107,6 +117,7 @@ async def _persist_turn(
     model: str,
 ) -> None:
     """Write ChatTurn to DB as a fire-and-forget background task."""
+    print(f"[_persist_turn] called slug={slug} interaction={interaction}", flush=True)
     try:
         async with SessionLocal() as db:
             db.add(ChatTurn(
@@ -116,7 +127,9 @@ async def _persist_turn(
                 provider=provider, model=model,
             ))
             await db.commit()
+        print(f"[_persist_turn] saved slug={slug} interaction={interaction}", flush=True)
     except Exception:
+        import traceback; traceback.print_exc()
         logger.warning("ChatTurn write failed", exc_info=True)
 
 
@@ -129,7 +142,7 @@ def _save_turn(
     user_content: str | None,
     assistant_content: str | None,
 ) -> None:
-    asyncio.create_task(_persist_turn(
+    _fire(_persist_turn(
         slug=route.slug,
         interaction=route.interaction,
         level=route.level,
