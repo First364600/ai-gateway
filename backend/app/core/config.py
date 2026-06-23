@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     # --- Provider credentials, used ONLY by seed.py to populate ai_provider ---
     # After seeding, the gateway reads creds from the DB (ai_provider table).
-    TOKENMIND_BASE_URL: str = "https://tokenmind.abdul.in.th/v1"
+    TOKENMIND_BASE_URL: str = "https://tokenmind.9meo.uk/v1"
     TOKENMIND_API_KEY: str = ""
     TOKENMIND_OCR_API_KEY: str = ""
 
@@ -45,7 +45,6 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
 
     DIFY_BASE_URL: str = "https://dify.aiforthai.in.th/v1"
-    DIFY_API_KEY: str = ""
     # Dify workflow apps (web-summarizer) — base may differ from the chat base.
     DIFY_WORKFLOW_BASE_URL: str = "https://dify.aiforthai.in.th/v1"
 

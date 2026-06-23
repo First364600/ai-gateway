@@ -1,4 +1,4 @@
-"""Seed providers + routes for all 10 games — runs automatically on container start.
+"""Seed providers + routes for all 9 games — runs automatically on container start.
 
 Idempotent (upsert). Provider credentials come from env (see .env.example) and are
 written into ai_provider; after this the gateway reads creds from the DB so games
@@ -17,9 +17,9 @@ from app.core.database import SessionLocal, engine, init_models
 from app.models import Provider, Route
 
 
-def _dify_key(slug: str) -> str:
-    """Per-app Dify key (each Dify app has its own key); fall back to DIFY_API_KEY."""
-    return os.getenv(f"DIFY_API_KEY_{slug.upper()}", "") or settings.DIFY_API_KEY
+def _dify_key(env_suffix: str) -> str:
+    """Read per-app Dify key from env; returns empty string if unset."""
+    return os.getenv(f"DIFY_API_KEY_{env_suffix.upper()}", "")
 
 
 # name -> (kind, base_url, api_key)
@@ -28,32 +28,33 @@ PROVIDERS: dict[str, tuple[str, str, str]] = {
     "tokenmind_vision": ("openai_compat", settings.TOKENMIND_BASE_URL, settings.TOKENMIND_OCR_API_KEY),
     "openrouter": ("openai_compat", settings.OPENROUTER_BASE_URL, settings.OPENROUTER_API_KEY),
     "dify_invoice": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("invoice")),
-    "dify_nmail": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("nmail")),
+    "dify_nmail_stage1": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("nmail_stage1")),
+    "dify_nmail_stage2": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("nmail_stage2")),
     "dify_atm": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("atm")),
-    "dify_gpt101": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("gpt101")),
     "dify_summarize": ("dify_workflow", settings.DIFY_WORKFLOW_BASE_URL, _dify_key("summarize")),
 }
 
-# (slug, interaction, primary, fallback, model, ocr_model)
-ROUTES: list[tuple[str, str, str, str | None, str, str | None]] = [
+# (slug, interaction, level, primary, fallback, model, ocr_model)
+ROUTES: list[tuple[str, str, int, str, str | None, str, str | None]] = [
     # --- OpenAI-compatible (TokenMind) ---
-    ("cv", "chat", "tokenmind", None, "ptm-oss-120b", None),
-    ("cv", "ocr", "tokenmind_vision", None, "ocr/olmocr", "ocr/olmocr"),
-    ("homy", "chat", "tokenmind", None, "ptm-oss-120b", None),
-    ("scam", "chat", "tokenmind", None, "ptm-oss-120b", None),
-    ("scam", "ocr", "tokenmind_vision", None, "ocr/olmocr", "ocr/olmocr"),
-    ("skilljack", "chat", "tokenmind", None, "ptm-oss-120b", None),
-    # --- Dify chat (each app = its own provider/key) ---
-    ("invoice", "chat", "dify_invoice", None, "dify", None),
-    ("nmail", "chat", "dify_nmail", None, "dify", None),
-    ("atm", "chat", "dify_atm", None, "dify", None),
-    # witch: Dify primary, TokenMind fallback (model used by the TokenMind fallback)
-    ("gpt101", "chat", "dify_gpt101", "tokenmind", "ptm-oss-120b", None),
+    ("cv",        "chat",     0, "tokenmind",        None, "ptm-oss-120b",       None),
+    ("cv",        "ocr",      0, "tokenmind_vision", None, "ocr/olmocr",         "ocr/olmocr"),
+    ("homy",      "chat",     0, "tokenmind",        None, "ptm-oss-120b",       None),
+    ("scam",      "chat",     0, "tokenmind",        None, "ptm-oss-120b",       None),
+    ("scam",      "ocr",      0, "tokenmind_vision", None, "ocr/olmocr",         "ocr/olmocr"),
+    ("skilljack", "chat",     0, "tokenmind",        None, "ptm-oss-120b",       None),
+    # --- Dify chat ---
+    ("invoice",   "chat",     0, "dify_invoice",     None, "dify",               None),
+    ("atm",       "chat",     0, "dify_atm",         None, "dify",               None),
+    # nmail: stage1 = level 1, stage2 = level 2; level 0 default → stage1
+    ("nmail",     "chat",     0, "dify_nmail_stage1", None, "dify",              None),
+    ("nmail",     "chat",     1, "dify_nmail_stage1", None, "dify",              None),
+    ("nmail",     "chat",     2, "dify_nmail_stage2", None, "dify",              None),
     # --- Dify workflow ---
-    ("summarize", "workflow", "dify_summarize", None, "summarize", None),
+    ("summarize", "workflow", 0, "dify_summarize",   None, "summarize",          None),
     # --- Audio + chat (speakerjack: transcribe then analyze) ---
-    ("speaker", "audio", "openrouter", None, "openai/gpt-4o-transcribe", None),
-    ("speaker", "chat", "openrouter", None, "openai/gpt-4o-mini", None),
+    ("speaker",   "audio",    0, "openrouter",       None, "openai/gpt-4o-transcribe", None),
+    ("speaker",   "chat",     0, "openrouter",       None, "openai/gpt-4o-mini", None),
 ]
 
 
@@ -70,10 +71,10 @@ async def _upsert_provider(db, name, kind, base_url, api_key):
     row.extra_headers = row.extra_headers or {}
 
 
-async def _upsert_route(db, slug, interaction, primary, fallback, model, ocr_model):
-    row = await db.get(Route, (slug, interaction, 0))
+async def _upsert_route(db, slug, interaction, level, primary, fallback, model, ocr_model):
+    row = await db.get(Route, (slug, interaction, level))
     if row is None:
-        row = Route(slug=slug, interaction=interaction, level=0)
+        row = Route(slug=slug, interaction=interaction, level=level)
         db.add(row)
     row.primary_provider = primary
     row.fallback_provider = fallback
@@ -91,8 +92,8 @@ async def _seed_once():
     async with SessionLocal() as db:
         for name, (kind, base_url, api_key) in PROVIDERS.items():
             await _upsert_provider(db, name, kind, base_url, api_key)
-        for slug, interaction, primary, fallback, model, ocr_model in ROUTES:
-            await _upsert_route(db, slug, interaction, primary, fallback, model, ocr_model)
+        for slug, interaction, level, primary, fallback, model, ocr_model in ROUTES:
+            await _upsert_route(db, slug, interaction, level, primary, fallback, model, ocr_model)
         await db.commit()
 
 
@@ -101,7 +102,7 @@ async def main(retries: int = 30, delay: float = 2.0):
     for attempt in range(1, retries + 1):
         try:
             await _seed_once()
-            print(f"Seeded {len(PROVIDERS)} providers + {len(ROUTES)} routes for 10 games.")
+            print(f"Seeded {len(PROVIDERS)} providers + {len(ROUTES)} routes for 9 games.")
             await engine.dispose()
             return
         except (SQLAlchemyError, OSError, ConnectionError) as exc:
