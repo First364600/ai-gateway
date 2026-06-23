@@ -55,6 +55,8 @@ ROUTES: list[tuple[str, str, int, str, str | None, str, str | None]] = [
     # --- Audio + chat (speakerjack: transcribe then analyze) ---
     ("speaker",   "audio",    0, "openrouter",       None, "openai/gpt-4o-transcribe", None),
     ("speaker",   "chat",     0, "openrouter",       None, "openai/gpt-4o-mini", None),
+    # --- gpt101 (witch): TokenMind only ---
+    ("gpt101",    "chat",     0, "tokenmind",        None, "ptm-oss-120b",             None),
 ]
 
 
@@ -102,7 +104,7 @@ async def main(retries: int = 30, delay: float = 2.0):
     for attempt in range(1, retries + 1):
         try:
             await _seed_once()
-            print(f"Seeded {len(PROVIDERS)} providers + {len(ROUTES)} routes for 9 games.")
+            print(f"Seeded {len(PROVIDERS)} providers + {len(ROUTES)} routes for 10 games.")
             await engine.dispose()
             return
         except (SQLAlchemyError, OSError, ConnectionError) as exc:
