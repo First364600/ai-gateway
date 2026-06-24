@@ -27,7 +27,7 @@ PROVIDERS: dict[str, tuple[str, str, str]] = {
     "tokenmind": ("openai_compat", settings.TOKENMIND_BASE_URL, settings.TOKENMIND_API_KEY),
     "tokenmind_vision": ("openai_compat", settings.TOKENMIND_BASE_URL, settings.TOKENMIND_OCR_API_KEY),
     "openrouter": ("openai_compat", settings.OPENROUTER_BASE_URL, settings.OPENROUTER_API_KEY),
-    "dify_invoice": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("invoice")),
+    "dify_invoice": ("dify_chat", settings.DIFY_INVOICE_BASE_URL, _dify_key("invoice")),
     "dify_nmail_stage1": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("nmail_stage1")),
     "dify_nmail_stage2": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("nmail_stage2")),
     "dify_atm": ("dify_chat", settings.DIFY_BASE_URL, _dify_key("atm")),

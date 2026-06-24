@@ -41,6 +41,7 @@ services:
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       DIFY_BASE_URL: ${DIFY_BASE_URL:-https://dify.aiforthai.in.th/v1}
+      DIFY_INVOICE_BASE_URL: ${DIFY_INVOICE_BASE_URL:-https://agent.abdul.in.th/v1}
       DIFY_WORKFLOW_BASE_URL: ${DIFY_WORKFLOW_BASE_URL:-https://dify.aiforthai.in.th/v1}
       # Per-app Dify keys (each Dify app has its own key)
       DIFY_API_KEY_INVOICE: ${DIFY_API_KEY_INVOICE:-}

@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
 
     DIFY_BASE_URL: str = "https://dify.aiforthai.in.th/v1"
+    # invoice uses a separate Dify instance
+    DIFY_INVOICE_BASE_URL: str = "https://agent.abdul.in.th/v1"
     # Dify workflow apps (web-summarizer) — base may differ from the chat base.
     DIFY_WORKFLOW_BASE_URL: str = "https://dify.aiforthai.in.th/v1"
 
