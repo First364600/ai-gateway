@@ -71,11 +71,16 @@ async def _upload_image_to_dify(base_url: str, api_key: str, image: str, user: s
                 data={"user": user},
             )
         if resp.status_code not in (200, 201):
-            logger.warning("Dify file upload failed: %s %s", resp.status_code, resp.text[:200])
+            logger.warning(
+                "[invoice-ocr] Dify file upload failed status=%s body=%s",
+                resp.status_code, resp.text[:200],
+            )
             return None
-        return resp.json().get("id")
+        file_id = resp.json().get("id")
+        logger.info("[invoice-ocr] Dify file uploaded upload_file_id=%s", file_id)
+        return file_id
     except Exception:
-        logger.warning("Dify file upload error", exc_info=True)
+        logger.warning("[invoice-ocr] Dify file upload error", exc_info=True)
         return None
 
 
@@ -175,9 +180,15 @@ class DifyChatAdapter(ProviderAdapter):
 
         upload_file_id: str | None = None
         if req.image:
+            logger.info(
+                "[invoice-ocr] uploading image to Dify base_url=%s image_len=%d",
+                provider.base_url, len(req.image),
+            )
             upload_file_id = await _upload_image_to_dify(
                 provider.base_url, provider.api_key, req.image, req.user_id or "ctf-player"
             )
+            if not upload_file_id:
+                logger.warning("[invoice-ocr] file upload returned no id, files=[] will be sent")
 
         if not req.stream:
             payload = _payload(req, route, stream=False, upload_file_id=upload_file_id)

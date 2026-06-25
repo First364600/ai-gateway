@@ -307,13 +307,23 @@ async def dispatch_chat(
     if req.image and route.slug == "invoice":
         ocr_route = await get_route(db, route.slug, "ocr", req.level)
         if ocr_route is not None:
+            logger.info(
+                "[invoice-ocr] starting OCR pre-step user=%s image_len=%d",
+                req.user_id, len(req.image),
+            )
             try:
                 ocr_text = await dispatch_ocr(
                     db, ocr_route, req.image, _CHAT_OCR_PROMPT, req.user_id
                 )
+                logger.info(
+                    "[invoice-ocr] OCR done text_len=%d preview=%r",
+                    len(ocr_text), ocr_text[:120],
+                )
                 req = replace(req, params={**req.params, "ocr_content": ocr_text})
             except Exception:
-                logger.warning("pre-chat OCR failed for slug=%s", route.slug, exc_info=True)
+                logger.warning("[invoice-ocr] OCR failed, continuing without ocr_content", exc_info=True)
+        else:
+            logger.debug("[invoice-ocr] no OCR route configured for slug=%s, skipping", route.slug)
 
     result = await _run_with_fallback(
         route, req.user_id,
