@@ -304,6 +304,7 @@ async def _run_with_fallback(
 async def dispatch_chat(
     db: AsyncSession, route: ResolvedRoute, req: NormalizedChatRequest
 ) -> ChatResult:
+    print(f"[dispatch_chat] slug={route.slug} has_image={bool(req.image)} image_len={len(req.image) if req.image else 0}", flush=True)
     if req.image and route.slug == "invoice":
         ocr_route = await get_route(db, route.slug, "ocr", req.level)
         if ocr_route is not None:
