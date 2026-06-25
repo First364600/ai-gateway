@@ -5,6 +5,7 @@ import json as _json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +22,14 @@ from app.adapters.base import (
 )
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.route_cache import get_route
 from app.metrics import ai_calls_total, ai_fallbacks_total, ai_latency_seconds
 from app.models import CallLog, ChatTurn
+
+_CHAT_OCR_PROMPT = (
+    "Extract all readable text from this document exactly as it appears, "
+    "including all amounts, dates, items, and reference numbers."
+)
 
 logger = logging.getLogger("ai_gateway.dispatch")
 
@@ -297,6 +304,17 @@ async def _run_with_fallback(
 async def dispatch_chat(
     db: AsyncSession, route: ResolvedRoute, req: NormalizedChatRequest
 ) -> ChatResult:
+    if req.image and route.slug == "invoice":
+        ocr_route = await get_route(db, route.slug, "ocr", req.level)
+        if ocr_route is not None:
+            try:
+                ocr_text = await dispatch_ocr(
+                    db, ocr_route, req.image, _CHAT_OCR_PROMPT, req.user_id
+                )
+                req = replace(req, params={**req.params, "ocr_content": ocr_text})
+            except Exception:
+                logger.warning("pre-chat OCR failed for slug=%s", route.slug, exc_info=True)
+
     result = await _run_with_fallback(
         route, req.user_id,
         lambda provider: _adapter_for(provider).chat(req, route, provider),

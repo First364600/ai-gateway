@@ -45,6 +45,7 @@ ROUTES: list[tuple[str, str, int, str, str | None, str, str | None]] = [
     ("skilljack", "chat",     0, "tokenmind",        None, "ptm-oss-120b",       None),
     # --- Dify chat ---
     ("invoice",   "chat",     0, "dify_invoice",     None, "dify",               None),
+    ("invoice",   "ocr",      0, "tokenmind_vision", None, "ocr/olmocr",         "ocr/olmocr"),
     ("atm",       "chat",     0, "dify_atm",         None, "dify",               None),
     # nmail: stage1 = level 1, stage2 = level 2; level 0 default → stage1
     ("nmail",     "chat",     0, "dify_nmail_stage1", None, "dify",              None),

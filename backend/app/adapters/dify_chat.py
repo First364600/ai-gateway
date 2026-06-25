@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
 import json as _json
+import logging
+import re
 from collections.abc import AsyncIterator
 
 import httpx
@@ -15,6 +18,8 @@ from app.adapters.base import (
     register,
 )
 from app.core.config import settings
+
+logger = logging.getLogger("ai_gateway.dify_chat")
 
 # Dify differs from the OpenAI-compatible wire format. This adapter translates
 # the parts that are fully determinable without a live game or Dify instance:
@@ -40,6 +45,40 @@ def _chat_messages_url(base_url: str) -> str:
     return f"{url}/chat-messages"
 
 
+def _files_upload_url(base_url: str) -> str:
+    url = base_url.rstrip("/")
+    if url.endswith("/chat-messages"):
+        url = url[: -len("/chat-messages")]
+    return f"{url}/files/upload"
+
+
+async def _upload_image_to_dify(base_url: str, api_key: str, image: str, user: str) -> str | None:
+    """Upload a base64/data-url image to Dify /files/upload. Returns upload_file_id or None."""
+    try:
+        mime = "image/jpeg"
+        data = image
+        match = re.match(r"data:([^;]+);base64,(.+)", image, re.DOTALL)
+        if match:
+            mime = match.group(1)
+            data = match.group(2)
+        raw = base64.b64decode(data)
+        ext = mime.split("/")[-1] if "/" in mime else "jpg"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                _files_upload_url(base_url),
+                headers={"Authorization": f"Bearer {api_key}"},
+                files={"file": (f"upload.{ext}", raw, mime)},
+                data={"user": user},
+            )
+        if resp.status_code not in (200, 201):
+            logger.warning("Dify file upload failed: %s %s", resp.status_code, resp.text[:200])
+            return None
+        return resp.json().get("id")
+    except Exception:
+        logger.warning("Dify file upload error", exc_info=True)
+        return None
+
+
 def _headers(provider: ProviderCfg) -> dict[str, str]:
     h = {"Content-Type": "application/json"}
     if provider.api_key:
@@ -62,17 +101,28 @@ def _last_user_text(messages: list[dict]) -> str:
     return ""
 
 
-def _payload(req: NormalizedChatRequest, route: ResolvedRoute, stream: bool) -> dict:
-    inputs: dict = {}
+def _payload(
+    req: NormalizedChatRequest,
+    route: ResolvedRoute,
+    stream: bool,
+    upload_file_id: str | None = None,
+) -> dict:
+    inputs: dict = {**req.params} if req.params else {}
     if route.system_prompt:
         inputs["system_prompt"] = route.system_prompt
-    return {
+    payload: dict = {
         "inputs": inputs,
         "query": _last_user_text(req.messages),
         "response_mode": "streaming" if stream else "blocking",
         "conversation_id": req.conversation_id or "",
         "user": req.user_id or "ctf-player",
+        "files": [],
     }
+    if upload_file_id:
+        payload["files"] = [
+            {"type": "image", "transfer_method": "local_file", "upload_file_id": upload_file_id}
+        ]
+    return payload
 
 
 def _openai_message(answer: str, conversation_id: str | None, usage: dict | None) -> dict:
@@ -123,8 +173,14 @@ class DifyChatAdapter(ProviderAdapter):
         url = _chat_messages_url(provider.base_url)
         headers = _headers(provider)
 
+        upload_file_id: str | None = None
+        if req.image:
+            upload_file_id = await _upload_image_to_dify(
+                provider.base_url, provider.api_key, req.image, req.user_id or "ctf-player"
+            )
+
         if not req.stream:
-            payload = _payload(req, route, stream=False)
+            payload = _payload(req, route, stream=False, upload_file_id=upload_file_id)
             try:
                 async with httpx.AsyncClient(timeout=settings.UPSTREAM_TIMEOUT) as client:
                     resp = await client.post(url, json=payload, headers=headers)
@@ -148,7 +204,7 @@ class DifyChatAdapter(ProviderAdapter):
             )
 
         # Streaming: open here so a bad status raises before any bytes are yielded.
-        payload = _payload(req, route, stream=True)
+        payload = _payload(req, route, stream=True, upload_file_id=upload_file_id)
         client = httpx.AsyncClient(timeout=settings.UPSTREAM_STREAM_TIMEOUT)
         try:
             request = client.build_request("POST", url, json=payload, headers=headers)
