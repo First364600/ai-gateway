@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 
 class ChatMessage(BaseModel):
@@ -11,11 +11,21 @@ class ChatRequest(BaseModel):
 
     messages: list[ChatMessage]
     image: str | None = None  # data-url or base64; gateway attaches as vision block
+    fileUrl: str | None = None  # alias used by invoice game client
     level: int | None = None
     conversation_id: str | None = None
+    conversationId: str | None = None  # camelCase alias from invoice game client
     stream: bool = True
     user_id: str | None = None
     params: dict = {}
+
+    @model_validator(mode="after")
+    def _normalise_aliases(self) -> "ChatRequest":
+        if self.fileUrl and not self.image:
+            self.image = self.fileUrl
+        if self.conversationId and not self.conversation_id:
+            self.conversation_id = self.conversationId
+        return self
 
 
 class OcrRequest(BaseModel):
